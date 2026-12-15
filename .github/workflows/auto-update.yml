@@ -11,15 +11,32 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Sync fork with upstream
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync fork with upstream (keep own workflows)
         id: sync
         run: |
-          result=$(gh api -X POST repos/${{ github.repository }}/merge-upstream -f branch=main)
-          echo "$result"
-          echo "merge_type=$(echo "$result" | jq -r .merge_type)" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/CookSleep/gpt_image_playground.git
+          git fetch upstream main
+          before=$(git rev-parse HEAD)
+          git merge --no-edit -X theirs upstream/main || true
+          # 工作流文件保持本仓库版本，避免 GITHUB_TOKEN 无 workflows 权限被拒
+          git checkout HEAD -- .github/workflows 2>/dev/null || true
+          git rm -r --cached --ignore-unmatch .github/workflows/tauri-release.yml >/dev/null 2>&1 || true
+          rm -f .github/workflows/tauri-release.yml
+          git add -A
+          if git diff --cached --quiet && [ -z "$(git status --porcelain)" ]; then
+            echo "merge_type=none" >> "$GITHUB_OUTPUT"
+            echo "Already up to date."
+          else
+            git commit --no-edit || true
+            git push origin main
+            echo "merge_type=merge" >> "$GITHUB_OUTPUT"
+          fi
       - name: Trigger Vercel deploy if updated
         if: steps.sync.outputs.merge_type != 'none'
         run: curl -s -X POST "${{ secrets.VERCEL_DEPLOY_HOOK_URL }}"
