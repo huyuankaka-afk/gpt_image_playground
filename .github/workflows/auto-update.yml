@@ -22,21 +22,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/CookSleep/gpt_image_playground.git
           git fetch upstream main
-          before=$(git rev-parse HEAD)
-          git merge --no-edit -X theirs upstream/main || true
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "merge_type=none" >> "$GITHUB_OUTPUT"
+            echo "Already up to date."
+            exit 0
+          fi
+          git merge --no-commit --no-ff -X theirs upstream/main || true
           # 工作流文件保持本仓库版本，避免 GITHUB_TOKEN 无 workflows 权限被拒
-          git checkout HEAD -- .github/workflows 2>/dev/null || true
+          git checkout HEAD -- .github/workflows
           git rm -r --cached --ignore-unmatch .github/workflows/tauri-release.yml >/dev/null 2>&1 || true
           rm -f .github/workflows/tauri-release.yml
           git add -A
-          if git diff --cached --quiet && [ -z "$(git status --porcelain)" ]; then
-            echo "merge_type=none" >> "$GITHUB_OUTPUT"
-            echo "Already up to date."
-          else
-            git commit --no-edit || true
-            git push origin main
-            echo "merge_type=merge" >> "$GITHUB_OUTPUT"
-          fi
+          git commit -m "Merge upstream main (keep own workflow files)"
+          git push origin main
+          echo "merge_type=merge" >> "$GITHUB_OUTPUT"
       - name: Trigger Vercel deploy if updated
         if: steps.sync.outputs.merge_type != 'none'
         run: curl -s -X POST "${{ secrets.VERCEL_DEPLOY_HOOK_URL }}"
